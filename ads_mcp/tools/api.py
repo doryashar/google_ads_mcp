@@ -37,13 +37,13 @@ def get_ads_client() -> GoogleAdsClient:
   """Gets a GoogleAdsClient instance.
 
   Looks for an access token from the environment or loads credentials from
-  a YAML file.
+  a YAML file. Can also use environment variables instead of YAML.
 
   Returns:
       A GoogleAdsClient instance.
 
   Raises:
-      FileNotFoundError: If the credentials YAML file is not found.
+      ValueError: If required credentials are not found.
   """
   global _ADS_CLIENT
 
@@ -51,12 +51,46 @@ def get_ads_client() -> GoogleAdsClient:
   if access_token:
     access_token = access_token.token
 
+  # Try to get credentials from environment variables first
+  developer_token = os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN")
+  client_id = os.environ.get("GOOGLE_ADS_CLIENT_ID")
+  client_secret = os.environ.get("GOOGLE_ADS_CLIENT_SECRET")
+  refresh_token = os.environ.get("GOOGLE_ADS_REFRESH_TOKEN")
+  login_customer_id = os.environ.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID")
+
+  # If we have environment variables, use them directly
+  if developer_token and (access_token or (client_id and client_secret and refresh_token)):
+    if access_token:
+      credentials = Credentials(access_token)
+    else:
+      credentials = None
+
+    # Build config dict for GoogleAdsClient
+    ads_config = {
+        "developer_token": developer_token,
+        "use_proto_plus": True,
+    }
+
+    if login_customer_id:
+      ads_config["login_customer_id"] = login_customer_id
+
+    if credentials:
+      return GoogleAdsClient(credentials, developer_token=developer_token)
+    else:
+      ads_config["client_id"] = client_id
+      ads_config["client_secret"] = client_secret
+      ads_config["refresh_token"] = refresh_token
+      return GoogleAdsClient.load_from_dict(ads_config)
+
+  # Fall back to YAML file
   default_path = f"{ROOT_DIR}/google-ads.yaml"
   credentials_path = os.environ.get("GOOGLE_ADS_CREDENTIALS", default_path)
   if not os.path.isfile(credentials_path):
-    raise FileNotFoundError(
-        "Google Ads credentials YAML file is not found. "
-        "Check [GOOGLE_ADS_CREDENTIALS] config."
+    raise ValueError(
+        "Google Ads credentials not found. Provide either:\n"
+        "1. Environment variables: GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_REFRESH_TOKEN, "
+        "GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET\n"
+        "2. YAML file via GOOGLE_ADS_CREDENTIALS environment variable"
     )
 
   if access_token:
